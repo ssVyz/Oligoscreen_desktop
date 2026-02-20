@@ -45,7 +45,7 @@ export function renderResultsTab(container: HTMLElement): void {
         </div>
         <div class="toolbar-group">
           <label>Zoom</label>
-          <input type="range" id="zoom-slider" min="0.3" max="3" step="0.1" value="${state.zoomLevel}" class="range-input" />
+          <input type="range" id="zoom-slider" min="0.3" max="2" step="0.1" value="${state.zoomLevel}" class="range-input" />
           <span id="zoom-label">${Math.round(state.zoomLevel * 100)}%</span>
         </div>
         ${hasResults ? `
