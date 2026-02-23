@@ -31,6 +31,8 @@ pub fn run() {
             commands::save_results,
             commands::load_results,
             commands::get_system_thread_count,
+            commands::create_workpackage,
+            commands::import_workpackage,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

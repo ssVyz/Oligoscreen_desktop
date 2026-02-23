@@ -70,7 +70,7 @@ pub struct AnalysisRequest {
 }
 
 /// Analysis parameters from the frontend
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnalysisParamsRequest {
     pub method: String,
     pub fixed_ambiguities: Option<u32>,
@@ -271,4 +271,182 @@ pub fn get_system_thread_count() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
+}
+
+// ── Workpackage support ─────────────────────────────────────────────────
+
+/// A single embedded file in a workpackage (template or reference)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkpackageFile {
+    pub file_name: String,
+    pub content: String,
+}
+
+/// Combined exclusivity data in a workpackage
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkpackageExclusivity {
+    pub file_names: Vec<String>,
+    pub content: String,
+}
+
+/// Self-contained workpackage for portable analysis jobs
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Workpackage {
+    pub version: u32,
+    pub template: WorkpackageFile,
+    pub reference: WorkpackageFile,
+    pub exclusivity: WorkpackageExclusivity,
+    pub use_differential: bool,
+    pub params: AnalysisParamsRequest,
+    pub output_folder: String,
+}
+
+/// Result of importing a workpackage — provides temp file paths and metadata
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkpackageImportResult {
+    pub template_path: String,
+    pub template_file_name: String,
+    pub template_name: String,
+    pub template_length: usize,
+    pub reference_path: String,
+    pub reference_file_name: String,
+    pub reference_count: usize,
+    pub exclusivity_paths: Vec<String>,
+    pub exclusivity_file_names: Vec<String>,
+    pub exclusivity_count: usize,
+    pub use_differential: bool,
+    pub params: AnalysisParamsRequest,
+    pub output_folder: String,
+}
+
+#[tauri::command]
+pub fn create_workpackage(
+    template_path: String,
+    reference_path: String,
+    exclusivity_paths: Vec<String>,
+    use_differential: bool,
+    params: AnalysisParamsRequest,
+    output_folder: String,
+    save_path: String,
+) -> Result<(), String> {
+    // Read and validate template
+    let template_content =
+        std::fs::read_to_string(&template_path).map_err(|e| format!("Failed to read template: {}", e))?;
+    let _ = parse_template_fasta(&template_content)?;
+    let template_file_name = std::path::Path::new(&template_path)
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    // Read and validate reference
+    let reference_content =
+        std::fs::read_to_string(&reference_path).map_err(|e| format!("Failed to read reference: {}", e))?;
+    let _ = parse_reference_fasta(&reference_content)?;
+    let reference_file_name = std::path::Path::new(&reference_path)
+        .file_name()
+        .map(|f| f.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    // Read and combine exclusivity files into one FASTA string
+    let mut excl_file_names = Vec::new();
+    let mut combined_excl = String::new();
+    for path in &exclusivity_paths {
+        let content =
+            std::fs::read_to_string(path).map_err(|e| format!("Failed to read exclusivity file: {}", e))?;
+        let _ = parse_reference_fasta(&content)?;
+        let file_name = std::path::Path::new(path)
+            .file_name()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_default();
+        excl_file_names.push(file_name);
+        if !combined_excl.is_empty() {
+            combined_excl.push('\n');
+        }
+        combined_excl.push_str(&content);
+    }
+
+    let workpackage = Workpackage {
+        version: 1,
+        template: WorkpackageFile {
+            file_name: template_file_name,
+            content: template_content,
+        },
+        reference: WorkpackageFile {
+            file_name: reference_file_name,
+            content: reference_content,
+        },
+        exclusivity: WorkpackageExclusivity {
+            file_names: excl_file_names,
+            content: combined_excl,
+        },
+        use_differential,
+        params,
+        output_folder,
+    };
+
+    let json =
+        serde_json::to_string_pretty(&workpackage).map_err(|e| format!("Failed to serialize workpackage: {}", e))?;
+    std::fs::write(&save_path, json).map_err(|e| format!("Failed to write workpackage: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn import_workpackage(path: String) -> Result<WorkpackageImportResult, String> {
+    let content =
+        std::fs::read_to_string(&path).map_err(|e| format!("Failed to read workpackage: {}", e))?;
+    let wp: Workpackage =
+        serde_json::from_str(&content).map_err(|e| format!("Failed to parse workpackage: {}", e))?;
+
+    if wp.version != 1 {
+        return Err(format!("Unsupported workpackage version: {}", wp.version));
+    }
+
+    // Create a unique temp directory for this import
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let temp_dir = std::env::temp_dir().join(format!("oligoscreen_wp_{}_{}", std::process::id(), millis));
+    std::fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp directory: {}", e))?;
+
+    // Write and parse template
+    let template_path = temp_dir.join(&wp.template.file_name);
+    std::fs::write(&template_path, &wp.template.content)
+        .map_err(|e| format!("Failed to write temp template: {}", e))?;
+    let template_data = parse_template_fasta(&wp.template.content)?;
+
+    // Write and parse reference
+    let reference_path = temp_dir.join(&wp.reference.file_name);
+    std::fs::write(&reference_path, &wp.reference.content)
+        .map_err(|e| format!("Failed to write temp reference: {}", e))?;
+    let ref_data = parse_reference_fasta(&wp.reference.content)?;
+
+    // Write combined exclusivity if present
+    let mut excl_paths = Vec::new();
+    let mut excl_count: usize = 0;
+    if wp.use_differential && !wp.exclusivity.content.is_empty() {
+        let excl_path = temp_dir.join("exclusivity_combined.fasta");
+        std::fs::write(&excl_path, &wp.exclusivity.content)
+            .map_err(|e| format!("Failed to write temp exclusivity: {}", e))?;
+        let excl_data = parse_reference_fasta(&wp.exclusivity.content)?;
+        excl_count = excl_data.len();
+        excl_paths.push(excl_path.to_string_lossy().to_string());
+    }
+
+    Ok(WorkpackageImportResult {
+        template_path: template_path.to_string_lossy().to_string(),
+        template_file_name: wp.template.file_name,
+        template_name: template_data.name,
+        template_length: template_data.sequence.len(),
+        reference_path: reference_path.to_string_lossy().to_string(),
+        reference_file_name: wp.reference.file_name,
+        reference_count: ref_data.len(),
+        exclusivity_paths: excl_paths,
+        exclusivity_file_names: wp.exclusivity.file_names,
+        exclusivity_count: excl_count,
+        use_differential: wp.use_differential,
+        params: wp.params,
+        output_folder: wp.output_folder,
+    })
 }

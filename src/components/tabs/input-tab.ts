@@ -3,11 +3,15 @@ import { state, updateState } from '../../state.ts';
 import {
   openFastaDialog,
   openFolderDialog,
+  openWorkpackageDialog,
+  saveWorkpackageDialog,
+  createWorkpackage,
+  importWorkpackage,
   parseTemplateFile,
   parseReferenceFile,
   parseExclusivityFile,
 } from '../../api.ts';
-import type { ExclusivityFileEntry } from '../../types.ts';
+import type { ExclusivityFileEntry, WorklistJob, WorkpackageImportResult } from '../../types.ts';
 
 export function renderInputTab(container: HTMLElement): void {
   container.innerHTML = `
@@ -81,6 +85,13 @@ export function renderInputTab(container: HTMLElement): void {
       </section>
 
       <div class="input-actions">
+        <button id="add-wp-to-worklist-btn" class="btn btn-secondary">
+          Add Workpackage to Worklist
+        </button>
+        <button id="create-wp-btn" class="btn btn-secondary"
+          ${!state.templatePath || !state.referencePath ? 'disabled' : ''}>
+          Create Workpackage
+        </button>
         <button id="add-to-worklist-btn" class="btn btn-primary"
           ${!state.templatePath || !state.referencePath ? 'disabled' : ''}>
           Add to Worklist
@@ -179,6 +190,15 @@ function bindInputEvents(container: HTMLElement): void {
     updateState({ outputFolder: null });
   });
 
+  container.querySelector('#create-wp-btn')?.addEventListener('click', async () => {
+    if (!state.templatePath || !state.referencePath) return;
+    await handleCreateWorkpackage();
+  });
+
+  container.querySelector('#add-wp-to-worklist-btn')?.addEventListener('click', async () => {
+    await handleImportWorkpackage();
+  });
+
   container.querySelector('#add-to-worklist-btn')?.addEventListener('click', () => {
     if (!state.templatePath || !state.referencePath) return;
     addToWorklist();
@@ -186,7 +206,71 @@ function bindInputEvents(container: HTMLElement): void {
 }
 
 import { buildParamsRequest } from '../../state.ts';
-import type { WorklistJob } from '../../types.ts';
+
+async function handleCreateWorkpackage(): Promise<void> {
+  // Ensure output folder is set — prompt if not
+  let outputFolder = state.outputFolder;
+  if (!outputFolder) {
+    outputFolder = await openFolderDialog();
+    if (!outputFolder) return;
+    updateState({ outputFolder });
+  }
+
+  // Open save dialog for the workpackage file
+  const baseName = state.templateFileName?.replace(/\.[^.]+$/, '') ?? 'workpackage';
+  const savePath = await saveWorkpackageDialog(`${baseName}_wp.json`);
+  if (!savePath) return;
+
+  try {
+    updateState({ statusMessage: 'Creating workpackage...' });
+    await createWorkpackage(
+      state.templatePath!,
+      state.referencePath!,
+      state.exclusivityFiles.map((f) => f.path),
+      state.useDifferential,
+      buildParamsRequest(),
+      outputFolder,
+      savePath,
+    );
+    updateState({ statusMessage: `Workpackage saved to ${savePath}` });
+  } catch (e) {
+    updateState({ statusMessage: `Failed to create workpackage: ${e}` });
+  }
+}
+
+async function handleImportWorkpackage(): Promise<void> {
+  const path = await openWorkpackageDialog();
+  if (!path) return;
+
+  try {
+    updateState({ statusMessage: 'Importing workpackage...' });
+    const result: WorkpackageImportResult = await importWorkpackage(path);
+
+    const job: WorklistJob = {
+      id: state.nextJobId,
+      templateFileName: result.template_file_name,
+      templatePath: result.template_path,
+      referenceFileName: result.reference_file_name,
+      referencePath: result.reference_path,
+      useDifferential: result.use_differential,
+      exclusivityPaths: result.exclusivity_paths,
+      exclusivityFileNames: result.exclusivity_file_names,
+      templateLength: result.template_length,
+      referenceCount: result.reference_count,
+      exclusivityCount: result.exclusivity_count,
+      params: result.params,
+      outputFolder: result.output_folder,
+    };
+
+    updateState({
+      worklist: [...state.worklist, job],
+      nextJobId: state.nextJobId + 1,
+      statusMessage: `Workpackage imported as Job #${state.nextJobId}`,
+    });
+  } catch (e) {
+    updateState({ statusMessage: `Failed to import workpackage: ${e}` });
+  }
+}
 
 function addToWorklist(): void {
   const job: WorklistJob = {

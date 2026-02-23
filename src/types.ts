@@ -170,6 +170,22 @@ export interface CompletedJob {
   results: ScreeningResults;
 }
 
+export interface WorkpackageImportResult {
+  template_path: string;
+  template_file_name: string;
+  template_name: string;
+  template_length: number;
+  reference_path: string;
+  reference_file_name: string;
+  reference_count: number;
+  exclusivity_paths: string[];
+  exclusivity_file_names: string[];
+  exclusivity_count: number;
+  use_differential: boolean;
+  params: AnalysisParamsRequest;
+  output_folder: string;
+}
+
 export type Tab = 'input' | 'analysis' | 'worklist' | 'results';
 export type MethodSelection = 'none' | 'fixed' | 'incremental';
 export type ThreadSelection = 'auto' | 'manual';

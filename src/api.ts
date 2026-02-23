@@ -9,6 +9,7 @@ import type {
   ScreeningResults,
   ProgressEvent,
   AnalysisParamsRequest,
+  WorkpackageImportResult,
 } from './types.ts';
 
 export async function parseTemplateFile(path: string): Promise<TemplateInfo> {
@@ -103,4 +104,49 @@ export async function openFolderDialog(): Promise<string | null> {
     multiple: false,
   });
   return result as string | null;
+}
+
+// Workpackage helpers
+
+export async function saveWorkpackageDialog(defaultName?: string): Promise<string | null> {
+  const result = await save({
+    defaultPath: defaultName ?? 'workpackage.json',
+    filters: [{ name: 'Workpackage files', extensions: ['json'] }],
+  });
+  return result;
+}
+
+export async function openWorkpackageDialog(): Promise<string | null> {
+  const result = await open({
+    multiple: false,
+    filters: [
+      { name: 'Workpackage files', extensions: ['json'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  });
+  return result as string | null;
+}
+
+export async function createWorkpackage(
+  templatePath: string,
+  referencePath: string,
+  exclusivityPaths: string[],
+  useDifferential: boolean,
+  params: AnalysisParamsRequest,
+  outputFolder: string,
+  savePath: string,
+): Promise<void> {
+  return invoke('create_workpackage', {
+    templatePath,
+    referencePath,
+    exclusivityPaths,
+    useDifferential,
+    params,
+    outputFolder,
+    savePath,
+  });
+}
+
+export async function importWorkpackage(path: string): Promise<WorkpackageImportResult> {
+  return invoke('import_workpackage', { path });
 }
