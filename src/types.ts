@@ -70,6 +70,16 @@ export interface LengthResult {
   positions: PositionResult[];
 }
 
+export interface Annotation {
+  name: string;
+  /** 0-indexed inclusive start position in the template */
+  start: number;
+  /** 0-indexed exclusive end position in the template */
+  end: number;
+  /** "sense" or "antisense" */
+  direction: string;
+}
+
 export interface ScreeningResults {
   params: AnalysisParams;
   template_length: number;
@@ -78,6 +88,7 @@ export interface ScreeningResults {
   results_by_length: Record<string, LengthResult>;
   differential_enabled: boolean;
   exclusivity_sequence_count: number | null;
+  annotations: Annotation[];
 }
 
 export interface ProgressEvent {

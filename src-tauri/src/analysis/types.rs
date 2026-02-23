@@ -180,6 +180,18 @@ pub struct MismatchBucket {
     pub example_name: String,
 }
 
+/// A user-created annotation on the template sequence
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Annotation {
+    pub name: String,
+    /// 0-indexed inclusive start position in the template
+    pub start: usize,
+    /// 0-indexed exclusive end position in the template
+    pub end: usize,
+    /// "sense" or "antisense"
+    pub direction: String,
+}
+
 /// Complete screening results
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScreeningResults {
@@ -192,6 +204,8 @@ pub struct ScreeningResults {
     pub differential_enabled: bool,
     #[serde(default)]
     pub exclusivity_sequence_count: Option<usize>,
+    #[serde(default)]
+    pub annotations: Vec<Annotation>,
 }
 
 impl ScreeningResults {
@@ -211,6 +225,7 @@ impl ScreeningResults {
             results_by_length: HashMap::new(),
             differential_enabled,
             exclusivity_sequence_count,
+            annotations: Vec::new(),
         }
     }
 }

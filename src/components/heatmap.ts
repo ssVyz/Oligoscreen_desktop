@@ -1,18 +1,68 @@
 // Canvas-based heatmap renderer
 import { state } from '../state.ts';
 import { positionColor, differentialPositionColor, baseColor } from '../utils/colors.ts';
-import type { PositionResult, LengthResult } from '../types.ts';
+import type { PositionResult, LengthResult, Annotation } from '../types.ts';
+import type { SearchMatch } from '../utils/search.ts';
 
 const ROW_LABEL_WIDTH = 60;
 const HEADER_HEIGHT = 40;
 const BASE_CELL_WIDTH = 14;
 const CELL_HEIGHT = 20;
 const POSITION_ROW_HEIGHT = 18;
+const ANNOTATION_ROW_HEIGHT = 18;
+const ANNOTATION_GAP = 2;
+
+// Annotation color palette (cycled for multiple annotations)
+const ANNOTATION_COLORS = [
+  '#5b8af0', '#e07040', '#50c070', '#c060c0', '#e0c040', '#40b0b0',
+];
+
+/** Lay out annotations into rows, avoiding horizontal overlaps within a row. */
+function layoutAnnotations(
+  annotations: Annotation[],
+  positionToCol: Map<number, number>,
+): { annotation: Annotation; row: number }[] {
+  const items: { annotation: Annotation; colStart: number; colEnd: number; row: number }[] = [];
+  for (const ann of annotations) {
+    // Find first and last column that fall within the annotation range
+    let colStart = -1;
+    let colEnd = -1;
+    for (const [pos, col] of positionToCol) {
+      if (pos >= ann.start && pos < ann.end) {
+        if (colStart === -1 || col < colStart) colStart = col;
+        if (colEnd === -1 || col > colEnd) colEnd = col;
+      }
+    }
+    if (colStart === -1) continue; // annotation outside visible range
+    items.push({ annotation: ann, colStart, colEnd, row: 0 });
+  }
+
+  // Greedy row assignment: for each item, find the first row where it doesn't overlap
+  for (const item of items) {
+    let row = 0;
+    while (true) {
+      const overlaps = items.some(
+        (other) =>
+          other !== item &&
+          other.row === row &&
+          other.colStart <= item.colEnd &&
+          other.colEnd >= item.colStart,
+      );
+      if (!overlaps) break;
+      row++;
+    }
+    item.row = row;
+  }
+
+  return items.map(({ annotation, row }) => ({ annotation, row }));
+}
 
 export function renderHeatmap(
   container: HTMLElement,
   lengths: number[],
   onCellClick: (pos: PositionResult, length: number) => void,
+  searchMatches?: SearchMatch[],
+  annotations?: Annotation[],
 ): void {
   if (!state.results || lengths.length === 0) {
     container.innerHTML = '<div class="file-placeholder">No data to display</div>';
@@ -26,8 +76,29 @@ export function renderHeatmap(
   if (!firstLength) return;
 
   const numPositions = firstLength.positions.length;
+
+  // Build position→column lookup
+  const positionToCol = new Map<number, number>();
+  for (let i = 0; i < numPositions; i++) {
+    positionToCol.set(firstLength.positions[i].position, i);
+  }
+
+  // Layout annotations
+  const anns = annotations ?? [];
+  const layoutItems = layoutAnnotations(anns, positionToCol);
+  const annotationRows = layoutItems.length > 0
+    ? Math.max(...layoutItems.map((it) => it.row)) + 1
+    : 0;
+  const annotationAreaHeight = annotationRows * (ANNOTATION_ROW_HEIGHT + ANNOTATION_GAP);
+
   const totalWidth = ROW_LABEL_WIDTH + numPositions * cellWidth;
-  const totalHeight = HEADER_HEIGHT + POSITION_ROW_HEIGHT + CELL_HEIGHT + lengths.length * CELL_HEIGHT + 4;
+  const totalHeight =
+    annotationAreaHeight +
+    HEADER_HEIGHT +
+    POSITION_ROW_HEIGHT +
+    CELL_HEIGHT +
+    lengths.length * CELL_HEIGHT +
+    4;
 
   const dpr = window.devicePixelRatio || 1;
   const canvas = document.createElement('canvas');
@@ -40,7 +111,57 @@ export function renderHeatmap(
   const ctx = canvas.getContext('2d')!;
   ctx.scale(dpr, dpr);
 
-  // Draw position numbers
+  // ── Annotations layer ──────────────────────────────────
+  for (const { annotation, row } of layoutItems) {
+    let colStart = -1;
+    let colEnd = -1;
+    for (const [pos, col] of positionToCol) {
+      if (pos >= annotation.start && pos < annotation.end) {
+        if (colStart === -1 || col < colStart) colStart = col;
+        if (colEnd === -1 || col > colEnd) colEnd = col;
+      }
+    }
+    if (colStart === -1) continue;
+
+    const colorIdx = anns.indexOf(annotation) % ANNOTATION_COLORS.length;
+    const color = ANNOTATION_COLORS[colorIdx];
+    const y = row * (ANNOTATION_ROW_HEIGHT + ANNOTATION_GAP);
+    const x1 = ROW_LABEL_WIDTH + colStart * cellWidth;
+    const x2 = ROW_LABEL_WIDTH + (colEnd + 1) * cellWidth - 1;
+    const barWidth = x2 - x1;
+
+    // Draw bar
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.3;
+    ctx.fillRect(x1, y, barWidth, ANNOTATION_ROW_HEIGHT);
+    ctx.globalAlpha = 1.0;
+
+    // Draw bar border
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x1 + 0.5, y + 0.5, barWidth - 1, ANNOTATION_ROW_HEIGHT - 1);
+
+    // Draw direction arrow and name
+    const arrow = annotation.direction === 'sense' ? '\u2192' : '\u2190';
+    const label = `${arrow} ${annotation.name}`;
+    ctx.fillStyle = color;
+    ctx.font = `bold ${Math.min(11, ANNOTATION_ROW_HEIGHT - 4)}px sans-serif`;
+    ctx.textAlign = 'left';
+    const textX = x1 + 3;
+    const textY = y + ANNOTATION_ROW_HEIGHT - 4;
+    // Clip text to bar width
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x1, y, barWidth, ANNOTATION_ROW_HEIGHT);
+    ctx.clip();
+    ctx.fillText(label, textX, textY);
+    ctx.restore();
+  }
+
+  // Offset for annotation area
+  const annOffset = annotationAreaHeight;
+
+  // ── Position numbers ──────────────────────────────────
   ctx.fillStyle = '#aaa';
   ctx.font = `${Math.min(11, cellWidth - 1)}px monospace`;
   ctx.textAlign = 'center';
@@ -48,12 +169,27 @@ export function renderHeatmap(
     const pos = firstLength.positions[i].position;
     if (pos % 10 === 0 || i === 0) {
       const x = ROW_LABEL_WIDTH + i * cellWidth + cellWidth / 2;
-      ctx.fillText(String(pos + 1), x, 12);
+      ctx.fillText(String(pos + 1), x, annOffset + 12);
     }
   }
 
-  // Draw template bases
-  const baseY = POSITION_ROW_HEIGHT;
+  // ── Search highlights on base row ─────────────────────
+  const baseY = annOffset + POSITION_ROW_HEIGHT;
+  const activeMatches = searchMatches ?? [];
+  if (activeMatches.length > 0) {
+    ctx.fillStyle = 'rgba(224, 160, 64, 0.35)';
+    for (const match of activeMatches) {
+      for (let pos = match.start; pos < match.end; pos++) {
+        const col = positionToCol.get(pos);
+        if (col !== undefined) {
+          const x = ROW_LABEL_WIDTH + col * cellWidth;
+          ctx.fillRect(x, baseY, cellWidth, CELL_HEIGHT);
+        }
+      }
+    }
+  }
+
+  // ── Template bases ────────────────────────────────────
   for (let i = 0; i < numPositions; i++) {
     const pos = firstLength.positions[i].position;
     if (pos < templateSeq.length) {
@@ -61,12 +197,13 @@ export function renderHeatmap(
       const x = ROW_LABEL_WIDTH + i * cellWidth + cellWidth / 2;
       ctx.fillStyle = baseColor(base);
       ctx.font = `bold ${Math.min(12, cellWidth)}px monospace`;
+      ctx.textAlign = 'center';
       ctx.fillText(base, x, baseY + 14);
     }
   }
 
-  // Draw heatmap rows
-  const gridY = HEADER_HEIGHT + POSITION_ROW_HEIGHT;
+  // ── Heatmap rows ──────────────────────────────────────
+  const gridY = annOffset + HEADER_HEIGHT + POSITION_ROW_HEIGHT;
   const nomatchOk = state.nomatchOkPercent / 100;
   const nomatchBad = state.nomatchBadPercent / 100;
 
@@ -134,7 +271,7 @@ export function renderHeatmap(
     }
   }
 
-  // Tooltip and click handling
+  // ── Tooltip and click handling ────────────────────────
   const tooltip = document.createElement('div');
   tooltip.className = 'heatmap-tooltip';
   tooltip.style.display = 'none';

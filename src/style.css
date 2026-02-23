@@ -793,6 +793,146 @@ select:focus {
   background: var(--text-muted);
 }
 
+/* ── Search ─────────────────────────────────────────────── */
+
+.search-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.input-text {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  width: 180px;
+}
+
+.input-text:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.search-status {
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-height: 16px;
+}
+
+.search-results-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+.search-match-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.match-info {
+  color: var(--text-primary);
+}
+
+/* ── Annotations ───────────────────────────────────────── */
+
+.annotations-list {
+  margin-bottom: 8px;
+}
+
+.annotations-header {
+  margin-bottom: 4px;
+}
+
+.annotations-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.annotations-items {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.annotation-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+.annotation-dir {
+  color: var(--accent);
+}
+
+.annotation-name {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.annotation-pos {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.annotation-delete {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.annotation-delete:hover {
+  color: var(--danger);
+}
+
+.annotation-form {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+}
+
+.annotation-form-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.annotation-form-row select {
+  font-size: 11px;
+  padding: 3px 6px;
+}
+
 /* ── Responsive ─────────────────────────────────────────── */
 
 @media (max-width: 900px) {
