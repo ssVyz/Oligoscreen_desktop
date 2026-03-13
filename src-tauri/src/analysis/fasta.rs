@@ -111,6 +111,8 @@ fn parse_fasta_sequences(text: &str) -> Result<(Vec<String>, Vec<String>), Strin
             // Append to current sequence, converting to uppercase
             for c in line.chars() {
                 let c = c.to_ascii_uppercase();
+                // Convert RNA base U to DNA base T
+                let c = if c == 'U' { 'T' } else { c };
                 if is_standard_base(c) || is_ambiguous_base(c) || is_gap(c) {
                     if c == '.' {
                         current_seq.push('-');
@@ -143,6 +145,8 @@ fn parse_fasta_sequences(text: &str) -> Result<(Vec<String>, Vec<String>), Strin
             let mut seq = String::new();
             for c in line.chars() {
                 let c = c.to_ascii_uppercase();
+                // Convert RNA base U to DNA base T
+                let c = if c == 'U' { 'T' } else { c };
                 if is_standard_base(c) || is_ambiguous_base(c) || is_gap(c) {
                     if c == '.' {
                         seq.push('-');
@@ -195,5 +199,27 @@ mod tests {
         assert_eq!(data.sequences[0].len(), 8);
         assert_eq!(data.sequences[1].len(), 10);
         assert_eq!(data.sequences[2].len(), 4);
+    }
+
+    #[test]
+    fn test_parse_template_rna_converts_u_to_t() {
+        let fasta = ">RNA_Template\nACGUACGU";
+        let data = parse_template_fasta(fasta).unwrap();
+        assert_eq!(data.sequence, "ACGTACGT");
+    }
+
+    #[test]
+    fn test_parse_references_rna_converts_u_to_t() {
+        let fasta = ">Ref1\nACGUACGU\n>Ref2\nUUUACG";
+        let data = parse_reference_fasta(fasta).unwrap();
+        assert_eq!(data.sequences[0], "ACGTACGT");
+        assert_eq!(data.sequences[1], "TTTACG");
+    }
+
+    #[test]
+    fn test_parse_rna_lowercase_u() {
+        let fasta = ">Seq\nacguacgu";
+        let data = parse_template_fasta(fasta).unwrap();
+        assert_eq!(data.sequence, "ACGTACGT");
     }
 }
